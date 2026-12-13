@@ -21,15 +21,19 @@ class NeonScalarImpl(astNode: ASTNode) : NeonPsiElementImpl(astNode), NeonScalar
         }
 
     /**
-     * Extract the PHP class FQN from the scalar text, stripping any @ prefix.
-     * Returns null if this doesn't look like a class reference.
+     * The PHP class FQN the scalar starts with, after an optional @ prefix, or null.
+     * Text after the name, such as `::method`, is not part of it.
      */
     val classFqn: String?
+        get() = classNameRange?.substring(valueText)
+
+    /** Where [classFqn] is in [valueText]. A name without a backslash is no FQN. */
+    val classNameRange: TextRange?
         get() {
-            val text = valueText
-            val stripped = if (text.startsWith("@")) text.substring(1) else text
-            val withoutMethod = stripped.substringBefore("::")
-            return if (withoutMethod.contains("\\")) withoutMethod else null
+            val name = CLASS_NAME.find(valueText)?.groups?.get(1) ?: return null
+            if (!name.value.contains('\\')) return null
+
+            return TextRange(name.range.first, name.range.last + 1)
         }
 
     override fun getName(): String {
@@ -39,15 +43,17 @@ class NeonScalarImpl(astNode: ASTNode) : NeonPsiElementImpl(astNode), NeonScalar
     override fun getReference(): PsiReference? {
         // Catalogue values are prose — renaming a class must not rewrite a translation
         if (containingFile.isTranslation()) return null
-        val fqn = classFqn ?: return null
-        val text = valueText
-        val prefix = if (text.startsWith("@")) 1 else 0
+        val name = classNameRange ?: return null
+        val fqn = name.substring(valueText)
 
-        // Range covers only the short class name (after last \) so inline rename
-        // preserves the namespace prefix
-        val lastSep = fqn.lastIndexOf('\\')
-        val shortNameStart = prefix + if (lastSep >= 0) lastSep + 1 else 0
-        val shortNameEnd = prefix + fqn.length
-        return NeonScalarReference(this, TextRange(shortNameStart, shortNameEnd), true, fqn)
+        // Only the short name, so an inline rename keeps the namespace. A quoted value starts after its quote.
+        val valueStart = if (firstChild.node.elementType === _NeonTypes.T_STRING) 1 else 0
+        val shortNameStart = name.startOffset + fqn.lastIndexOf('\\') + 1
+        return NeonScalarReference(this, TextRange(shortNameStart, name.endOffset).shiftRight(valueStart), true, fqn)
+    }
+
+    companion object {
+        // A PHP name is a letter, underscore or non-ASCII character, then also digits
+        private val CLASS_NAME = Regex("""^@?(\\?[A-Za-z_\x80-￿][A-Za-z0-9_\x80-￿]*(?:\\[A-Za-z_\x80-￿][A-Za-z0-9_\x80-￿]*)*)""")
     }
 }
