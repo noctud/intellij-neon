@@ -21,6 +21,7 @@ import dev.noctud.neon.lexer._NeonTypes
 import dev.noctud.neon.psi.elements.NeonArray
 import dev.noctud.neon.psi.elements.NeonFile
 import dev.noctud.neon.psi.elements.NeonKeyValPair
+import dev.noctud.neon.psi.impl.elements.NeonScalarImpl
 
 class NeonAnnotator : Annotator {
     override fun annotate(element: PsiElement, holder: AnnotationHolder) {
@@ -288,22 +289,13 @@ class NeonAnnotator : Annotator {
     }
 
     /**
-     * Check if a literal containing \ (PHP class FQN) resolves to an actual class.
-     * Warns if the class cannot be found.
+     * Warns when the class FQN a literal starts with is neither a class nor a namespace.
+     * Only the name is checked and underlined, see [NeonScalarImpl.classFqn].
      */
     private fun checkUnresolvedClass(element: PsiElement, holder: AnnotationHolder) {
-        val text = element.text
-        if (!text.contains("\\")) return
-
-        // Strip @ prefix for service references and ::method suffix
-        var fqn = if (text.startsWith("@")) text.substring(1) else text
-        fqn = fqn.substringBefore("::")
-
-        // Skip if it looks like a path or contains %variables%
-        if (fqn.contains("/") || fqn.contains("%")) return
-
-        // Skip wildcards like *Data, *DTO
-        if (fqn.contains("*")) return
+        val scalar = element.parent as? NeonScalarImpl ?: return
+        val name = scalar.classNameRange ?: return
+        val fqn = name.substring(scalar.valueText)
 
         val phpIndex = PhpIndex.getInstance(element.project)
         var classes = phpIndex.getAnyByFQN(fqn)
@@ -320,7 +312,7 @@ class NeonAnnotator : Annotator {
                 val hasChildNamespaces = phpIndex.getChildNamespacesByParentName(fqnWithSlash + "\\").isNotEmpty()
                 if (!hasChildNamespaces) {
                     holder.newAnnotation(HighlightSeverity.WARNING, "Class or namespace '$fqn' not found")
-                        .range(element)
+                        .range(name.shiftRight(element.textRange.startOffset))
                         .create()
                 }
             }

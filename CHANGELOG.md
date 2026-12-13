@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1] - 2026-12-13
+
+### Fixed
+
+- A PHP class followed by other text (`App\Model\Foo-bar`) was checked as a whole and reported as not found: the class reference now covers only the class name, so Ctrl+Click, rename and Find Usages work on it
+- In a quoted string (`'App\Model\Foo'`), the class reference was shifted by one character
+
 ## [1.2.0] - 2026-10-27
 
 ### Added
